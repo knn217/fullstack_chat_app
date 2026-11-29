@@ -1,0 +1,35 @@
+name: terraform-lint
+on:
+  push:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-lint.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform/workloads
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: __PIN_ME__
+          terraform_wrapper: false
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      - name: Init (no backend, providers only)
+        run: terraform init -backend=false -input=false
+
+      - name: Validate
+        run: terraform validate
