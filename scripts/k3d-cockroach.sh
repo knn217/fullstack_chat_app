@@ -2,6 +2,11 @@
 # Secure (self-signed TLS) 3-node CockroachDB on a local k3d cluster. Needs: docker, k3d, kubectl, helm.
 set -euo pipefail
 
+# Pinned chart version; the chart's appVersion decides the CockroachDB version.
+# Find the current one with: helm show chart cockroachdb/cockroachdb
+CRDB_CHART_VERSION="23.0.2"
+: "${CRDB_CHART_VERSION:?pin CRDB_CHART_VERSION in this script}"
+
 # Publish 26257 on the host through k3d's load balancer.
 # NOTE: port mappings are fixed at cluster creation; an existing "crdb" cluster
 # created without this flag must be deleted first (k3d cluster delete crdb).
@@ -12,6 +17,7 @@ k3d cluster get crdb >/dev/null 2>&1 || k3d cluster create crdb --agents 3 \
 # service.public.type=LoadBalancer: k3s binds 26257 on the nodes, k3d forwards the host port to it
 helm repo add cockroachdb https://charts.cockroachdb.com/ --force-update
 helm upgrade --install crdb cockroachdb/cockroachdb \
+  --version "$CRDB_CHART_VERSION" \
   --set tls.enabled=true \
   --set statefulset.replicas=3 \
   --set service.public.type=LoadBalancer
