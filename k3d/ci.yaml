@@ -1,0 +1,25 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: crdb
+servers: 1
+agents: 3
+# Publish 26257 on the host through k3d's load balancer. Port mappings are fixed
+# at cluster creation: an existing cluster created without them must be deleted.
+ports:
+  - port: 26257:26257
+    nodeFilters:
+      - loadbalancer
+options:
+  k3d:
+    wait: true
+  k3s:
+    extraArgs:
+      # Not used here, each one costs a pod (plus its LB pods) on a small runner.
+      # Keep servicelb (LoadBalancer services) and local-storage (CockroachDB PVCs).
+      - arg: --disable=traefik
+        nodeFilters:
+          - server:*
+      - arg: --disable=metrics-server
+        nodeFilters:
+          - server:*
