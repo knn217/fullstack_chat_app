@@ -25,6 +25,7 @@ jobs:
         run: |
           {
             echo "### Runner resources"
+            echo "- Runner image: ${ImageVersion:-unknown}"
             echo "- vCPUs: $(nproc)"
             echo "- Total memory: $(free -m | awk '/^Mem:/{print $2}') MiB"
             echo "- Peak used: $(awk '/^Mem:/ && $3>m {m=$3} END{print m}' /tmp/free.log) MiB"
