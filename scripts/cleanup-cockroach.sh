@@ -2,6 +2,6 @@
 # Remove everything created by k3d-cockroach.sh (cluster, data, local certs, helm repo).
 set -euo pipefail
 
-k3d cluster delete crdb
+k3d cluster delete ci
 rm -rf certs
 helm repo remove cockroachdb 2>/dev/null || true

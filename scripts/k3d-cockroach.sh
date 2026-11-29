@@ -10,9 +10,9 @@ CRDB_CHART_VERSION="23.0.2"
 SCRIPTDIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )
 
 # Cluster shape (nodes, published ports, disabled k3s add-ons) lives in k3d/ci.yaml.
-# NOTE: port mappings are fixed at cluster creation; an existing "crdb" cluster
-# created with a different config must be deleted first (k3d cluster delete crdb).
-k3d cluster get crdb >/dev/null 2>&1 || k3d cluster create --config "$SCRIPTDIR/../k3d/ci.yaml"
+# NOTE: port mappings are fixed at cluster creation; an existing "ci" cluster
+# created with a different config must be deleted first (k3d cluster delete ci).
+k3d cluster get ci >/dev/null 2>&1 || k3d cluster create --config "$SCRIPTDIR/../k3d/ci.yaml"
 
 # tls.enabled=true: the chart generates a self-signed CA + node/client certs by itself
 # service.public.type=LoadBalancer: k3s binds 26257 on the nodes, k3d forwards the host port to it

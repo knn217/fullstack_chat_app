@@ -1,7 +1,7 @@
 apiVersion: k3d.io/v1alpha5
 kind: Simple
 metadata:
-  name: crdb
+  name: ci
 servers: 1
 agents: 3
 # Publish the DB (26257) and the web server (host 8080 -> service port 8081, because
