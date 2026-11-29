@@ -1,47 +1,41 @@
 # syntax=docker/dockerfile:1
 
-# Stage 1: base with cargo-chef
-FROM ghcr.io/lewimbes/dioxus-docker:latest AS chef
-# Prebuilt binary instead of compiling cargo-chef from source.
-# If this path doesn't match your base image's cargo home, fall back to: RUN cargo install cargo-chef --locked
-COPY --from=lukemathwalker/cargo-chef:latest-rust-1 /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/cargo-chef
-# Set here so planner, deps and builder all inherit identical values (needed for matching fingerprints).
-# Less debug info and no incremental artifacts means a much smaller target/ to cache.
+# Toolchain base: rust, dx and the wasm target.
+# TODO (commit 1c): pin by digest.
+FROM ghcr.io/lewimbes/dioxus-docker:latest AS base
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Set once so every build sees identical values. No incremental artifacts and no
+# debug info keep the cached target/ small.
 ENV CARGO_INCREMENTAL=0 \
     CARGO_PROFILE_RELEASE_DEBUG=0
+RUN rustup target add wasm32-unknown-unknown
 WORKDIR /web_builder
 
-FROM chef AS planner
-COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+# App build stage
+FROM base AS builder
 
-# Dependency-only stage: this is the only stage exported to the GHA cache
-FROM chef AS deps
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-COPY --from=planner /web_builder/recipe.json recipe.json
-RUN rustup target add wasm32-unknown-unknown
-# Adjust feature names to match web/Cargo.toml, and mirror whatever
-# `dx bundle --release --package=web --verbose` prints locally.
-RUN cargo chef cook --release --package=web --no-default-features --features server --recipe-path=recipe.json
-RUN cargo chef cook --release --package=web --no-default-features --features web --target wasm32-unknown-unknown --recipe-path=recipe.json
+# Pinned Syft binary. This layer does not depend on the source tree.
+COPY --from=ghcr.io/anchore/syft:v1.55.0 /syft /usr/local/bin/syft
 
-# App build stage: changes every run, never exported to cache
-FROM deps AS builder
 COPY . .
 
-# Install Syft for SBOM generation
-RUN curl -sSfL https://get.anchore.io/syft | sh -s -- -b /usr/local/bin
-
-# Build the Dioxus application bundle
-# Log how many crates dx had to compile. With a matching cook this should be a handful, not hundreds.
-RUN dx bundle --release --package=web 2>&1 | tee /tmp/dx.log \
-    && echo "=== CACHE CHECK: dx bundle compiled $(grep -c 'Compiled \[' /tmp/dx.log) crates ===" \
-    && grep -E 'Compiled \[[0-9]+/[0-9]+\]' /tmp/dx.log | tail -n 1
+# Build the Dioxus bundle. target/ and the cargo registry live in BuildKit cache
+# mounts, so cargo's own freshness checks decide what to recompile and the cache
+# is filled by the exact command that uses it. Mount contents are not part of the
+# image, so the bundle is copied out in the same RUN.
+# The ids are explicit so CI can restore the mounts (buildkit-cache-dance).
+# Assumes CARGO_HOME=/usr/local/cargo in the base image.
+RUN --mount=type=cache,id=dx-target,target=/web_builder/target,sharing=locked \
+    --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    time dx bundle --release --package=web \
+    && mkdir -p /out \
+    && cp -a target/dx/web/release/web /out/web
 
 # Generate comprehensive SBOMs
 RUN mkdir -p /sbom-output \
-    && syft dir:/web_builder/target/dx/web/release/web -o cyclonedx-json=/sbom-output/sbom-runtime.json \
-    && syft dir:/web_builder/target/dx/web/release/web -o spdx-json=/sbom-output/sbom-runtime.spdx.json \
+    && syft dir:/out/web -o cyclonedx-json=/sbom-output/sbom-runtime.json \
+    && syft dir:/out/web -o spdx-json=/sbom-output/sbom-runtime.spdx.json \
     && syft dir:. \
     --exclude './target/**' \
     --exclude './artifacts/**' \
@@ -69,7 +63,7 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 WORKDIR /app
 
 # Copy the built Dioxus server application and assets
-COPY --from=builder /web_builder/target/dx/web/release/web /app/web
+COPY --from=builder /out/web /app/web
 
 # Copy generated SBOMs into the runtime image
 COPY --from=builder /web_builder/sbom-*.json /app/
