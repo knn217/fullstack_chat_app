@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Toolchain base: rust, dx and the wasm target.
-# TODO (commit 1c): pin by digest.
-FROM ghcr.io/lewimbes/dioxus-docker:latest AS base
+FROM ghcr.io/lewimbes/dioxus-docker:latest@sha256:fc90fa8b6514f9010acea2cb1d141ee41a67f18169bd884abf773366026a9cf0 AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Set once so every build sees identical values. No incremental artifacts and no
 # debug info keep the cached target/ small.
@@ -47,7 +46,7 @@ FROM scratch AS sbom-export
 COPY --from=builder /sbom-output /
 
 # Minimal runtime image
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 
 # Install runtime dependencies and CA certificates
 RUN apt-get update && \
