@@ -27,7 +27,7 @@ COPY . .
 RUN --mount=type=cache,id=dx-target,target=/web_builder/target,sharing=locked \
     --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-git,target=/usr/local/cargo/git,sharing=locked \
-    time dx bundle --release --package=web \
+    time CARGO_BUILD_JOBS=3 dx bundle --release --package=web \
     && mkdir -p /out \
     && cp -a target/dx/web/release/web /out/web
 
