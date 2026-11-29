@@ -10,11 +10,6 @@ runs:
     - name: Deploy and run Dioxus web server
       shell: bash
       run: |
-        kubectl create secret generic dx-db-certs \
-          --from-file=certs/ca.crt \
-          --from-file=certs/client.root.crt \
-          --from-file=certs/client.root.key
-
         kubectl apply -f ./dx-web-server.yml
 
         if ! kubectl rollout status deploy/dx-web-server --timeout=120s; then

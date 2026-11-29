@@ -48,8 +48,15 @@ spec:
       volumes:
         - name: db-certs
           secret:
-            secretName: dx-db-certs
+            secretName: crdb-cockroachdb-client-secret
             defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: tls.crt
+                path: client.root.crt
+              - key: tls.key
+                path: client.root.key
 ---
 apiVersion: v1
 kind: Service
