@@ -47,7 +47,6 @@ runs:
       if: failure()
       shell: bash
       run: |
-        echo "--- port-forward log ---"; cat /tmp/pf-db.log || true
         echo "--- pods ---"; kubectl get pods -o wide || true
         echo "--- restarts / last state ---"; kubectl describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
         echo "--- cockroach logs ---"; kubectl logs -l app.kubernetes.io/name=cockroachdb --tail=100 --all-containers || true
