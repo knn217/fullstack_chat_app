@@ -59,7 +59,10 @@ spec:
   type: LoadBalancer
   selector:
     app: dx-web-server
+  # k3s servicelb binds every LoadBalancer port as a hostPort on each node. The
+  # CockroachDB public service already holds 8080 (its HTTP port), so this one
+  # uses 8081; the k3d load balancer maps host 8080 to it (see k3d/ci.yaml).
   ports:
   - protocol: TCP
-    port: 8080
+    port: 8081
     targetPort: 8080
