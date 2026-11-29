@@ -14,10 +14,6 @@ spec:
       labels:
         app: dx-web-server
     spec:
-      hostAliases:
-        - ip: "__HOST_IP__"
-          hostnames:
-            - "crdb-cockroachdb-public"
       containers:
         - name: dx-web-server
           image: dx_web_server_img:latest

@@ -1,39 +1,25 @@
 name: 'Setup Web'
-description: 'Creates web cluster, imports image, deploys behind a k3d load balancer, and tests ping'
+description: 'Imports the image into the existing cluster, deploys it behind the k3d load balancer, and tests ping'
 runs:
   using: "composite"
   steps:
-    - name: Create dedicated k3d cluster for Dioxus web server
+    - name: Import web server image into the cluster
+      shell: bash
+      run: k3d image import ./dx-web-server.tar --cluster crdb
+
+    - name: Deploy and run Dioxus web server
       shell: bash
       run: |
-        sudo sysctl -w fs.inotify.max_user_instances=1024
-        sudo sysctl -w fs.inotify.max_user_watches=524288
-        k3d cluster create dx-web-cluster --agents 1 -p "8080:8080@loadbalancer" --wait
-
-    - name: Import web server image into dx-web-cluster
-      shell: bash
-      run: k3d image import ./dx-web-server.tar --cluster dx-web-cluster
-
-    - name: Deploy and run Dioxus web server in its own cluster
-      shell: bash
-      run: |
-        K="kubectl --context k3d-dx-web-cluster"
-        HOST_IP=$(docker network inspect k3d-dx-web-cluster -f '{{(index .IPAM.Config 0).Gateway}}')
-        if [ -z "$HOST_IP" ]; then
-          echo "::error::Could not determine Docker gateway IP"
-          exit 1
-        fi
-
-        $K create secret generic dx-db-certs \
+        kubectl create secret generic dx-db-certs \
           --from-file=certs/ca.crt \
           --from-file=certs/client.root.crt \
           --from-file=certs/client.root.key
 
-        sed "s/__HOST_IP__/${HOST_IP}/g" ./dx-web-server.yml | $K apply -f -
+        kubectl apply -f ./dx-web-server.yml
 
-        if ! $K rollout status deploy/dx-web-server --timeout=120s; then
-          $K get pods -o wide
-          $K logs -l app=dx-web-server --tail=100 || true
+        if ! kubectl rollout status deploy/dx-web-server --timeout=120s; then
+          kubectl get pods -o wide
+          kubectl logs -l app=dx-web-server --tail=100 || true
           exit 1
         fi
 
@@ -52,6 +38,6 @@ runs:
           sleep 1
         done
         echo "::error::Failed to get HTTP 200 and 'pong'"
-        kubectl --context k3d-dx-web-cluster get svc,pods -o wide || true
-        kubectl --context k3d-dx-web-cluster logs -l app=dx-web-server --tail=50 || true
+        kubectl get svc,pods -o wide || true
+        kubectl logs -l app=dx-web-server --tail=50 || true
         exit 1

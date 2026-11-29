@@ -4,10 +4,14 @@ metadata:
   name: crdb
 servers: 1
 agents: 3
-# Publish 26257 on the host through k3d's load balancer. Port mappings are fixed
-# at cluster creation: an existing cluster created without them must be deleted.
+# Publish the DB (26257) and the web server (8080) on the host through k3d's load
+# balancer. Port mappings are fixed at cluster creation: an existing cluster
+# created without them must be deleted.
 ports:
   - port: 26257:26257
+    nodeFilters:
+      - loadbalancer
+  - port: 8080:8080
     nodeFilters:
       - loadbalancer
 options:
