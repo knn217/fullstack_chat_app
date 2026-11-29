@@ -5,7 +5,9 @@ runs:
   steps:
     - name: Install k3d
       shell: bash
-      run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+      run: |
+        K3D_VERSION=v5.9.0
+        curl -sSfL "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" | TAG="${K3D_VERSION}" bash
 
     - name: Create k3d cluster and deploy CockroachDB
       shell: bash
