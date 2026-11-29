@@ -8,6 +8,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Start memory sampler
+        run: nohup free -m -s 2 > /tmp/free.log 2>&1 &
+
       - name: 1. Setup Database
         uses: ./.github/actions/setup-db
 
@@ -16,3 +19,15 @@ jobs:
 
       - name: 3. Setup and Test Web Server
         uses: ./.github/actions/setup-web
+
+      - name: Resource summary
+        if: always()
+        run: |
+          {
+            echo "### Runner resources"
+            echo "- vCPUs: $(nproc)"
+            echo "- Total memory: $(free -m | awk '/^Mem:/{print $2}') MiB"
+            echo "- Peak used: $(awk '/^Mem:/ && $3>m {m=$3} END{print m}' /tmp/free.log) MiB"
+            echo "- Lowest available: $(awk '/^Mem:/ && (min=="" || $7<min) {min=$7} END{print min}' /tmp/free.log) MiB"
+            echo "- Disk used on /: $(df -h / | awk 'NR==2{print $3 " of " $2}')"
+          } >> "$GITHUB_STEP_SUMMARY"
