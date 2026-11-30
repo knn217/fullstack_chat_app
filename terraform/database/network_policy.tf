@@ -32,17 +32,12 @@ resource "kubernetes_network_policy_v1" "db_ingress" {
     }
 
     # Tools on the host (migrations, tests) reach the database through the k3d load
-    # balancer, which k3s forwards with its servicelb pods in kube-system.
+    # balancer, which k3s forwards with its servicelb pods in kube-system. The control
+    # plane namespace is trusted as a whole.
     ingress {
       from {
         namespace_selector {
           match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
-        }
-        pod_selector {
-          match_expressions {
-            key      = "svccontroller.k3s.cattle.io/svcname"
-            operator = "Exists"
-          }
         }
       }
       ports {

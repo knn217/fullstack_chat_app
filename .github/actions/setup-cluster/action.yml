@@ -1,0 +1,135 @@
+name: 'Setup Cluster'
+description: 'Creates the shared k3d cluster, deploys CockroachDB and the web server with Terraform, migrates, and tests'
+runs:
+  using: "composite"
+  steps:
+    - name: Install k3d
+      shell: bash
+      run: |
+        K3D_VERSION=v5.9.0
+        curl -sSfL "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" | TAG="${K3D_VERSION}" bash
+
+    - name: Create k3d cluster
+      shell: bash
+      run: bash scripts/k3d-cluster.sh
+
+    - name: Setup Terraform
+      uses: ./.github/actions/setup-terraform
+
+    - name: Deploy CockroachDB
+      shell: bash
+      working-directory: terraform/database
+      run: |
+        terraform init -input=false -lockfile=readonly
+        terraform plan -input=false -out=tfplan
+        terraform apply -input=false tfplan
+
+    - name: Export the database connection string
+      shell: bash
+      working-directory: terraform/database
+      run: echo "DATABASE_URL=$(terraform output -raw database_url)" >> "$GITHUB_ENV"
+
+    - name: Check the node certificate covers the in-cluster DB name
+      shell: bash
+      run: |
+        host=$(terraform -chdir=terraform/database output -raw db_host)
+        sans=$(kubectl -n db get secret crdb-cockroachdb-node-secret -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -ext subjectAltName)
+        echo "$sans"
+        if ! grep -qF "DNS:$host" <<<"$sans"; then
+          echo "::error::the node certificate does not list $host, so sslmode=verify-full from the web pod would fail"
+          exit 1
+        fi
+
+    - name: Wait for the database load balancer
+      shell: bash
+      run: |
+        kubectl -n db rollout status statefulset/crdb-cockroachdb --timeout=300s
+        reachable() {
+          openssl s_client -starttls postgres -connect 127.0.0.1:26257 \
+            -CAfile certs/ca.crt </dev/null >/dev/null 2>&1
+        }
+        for _ in $(seq 60); do
+          reachable && exit 0
+          sleep 1
+        done
+        echo "::error::Database not reachable through the load balancer"
+        kubectl -n db get svc,pods -o wide || true
+        echo "--- load balancer pods (kube-system) ---"
+        kubectl -n kube-system get pods -o wide --show-labels | grep -i svclb || true
+        echo "--- network policy ---"
+        kubectl -n db describe networkpolicy db-ingress || true
+        echo "--- experiment: remove the policy and retry ---"
+        kubectl -n db delete networkpolicy db-ingress || true
+        sleep 5
+        if reachable; then
+          echo "::error::reachable once the policy is removed: the network policy blocks the load balancer path"
+        else
+          echo "still unreachable without the policy: the policy is not the cause"
+        fi
+        exit 1
+
+    - name: Migrate the database
+      shell: bash
+      run: |
+        bash scripts/install-flyway.sh
+        bash scripts/migrate-cockroach.sh
+
+    - name: Validate the database
+      shell: bash
+      run: bash scripts/test-cockroach.sh
+
+    - name: Import web server image into the cluster
+      shell: bash
+      run: k3d image import ./dx-web-server.tar --cluster ci
+
+    - name: Deploy the web server
+      shell: bash
+      working-directory: terraform/web
+      run: |
+        terraform init -input=false -lockfile=readonly
+        terraform plan -input=false -out=tfplan
+        terraform apply -input=false tfplan
+
+    - name: Ping web server through the load balancer
+      shell: bash
+      run: |
+        for _ in $(seq 60); do
+          output=$(curl -s -w "---HTTP_CODE_SPLIT---%{http_code}" http://127.0.0.1:8080/ping || true)
+          response="${output%%---HTTP_CODE_SPLIT---*}"
+          http_code="${output##*---HTTP_CODE_SPLIT---}"
+
+          if [ "$http_code" = "200" ] && [ "$response" = "pong" ]; then
+            echo "Successfully received HTTP 200 and 'pong'"
+            exit 0
+          fi
+          sleep 1
+        done
+        echo "::error::Failed to get HTTP 200 and 'pong'"
+        exit 1
+
+    - name: Check that only the web namespace can reach the database
+      shell: bash
+      run: |
+        host=$(terraform -chdir=terraform/database output -raw db_host)
+        # The probe reuses the web image (already on every node, so nothing is pulled).
+        probe() {
+          kubectl run netpol-probe -n "$1" --rm -i --quiet --restart=Never \
+            --image=dx_web_server_img:latest --image-pull-policy=Never \
+            --command -- timeout 3 bash -c "</dev/tcp/$host/26257"
+        }
+        probe web || { echo "::error::control failed: the web namespace cannot reach the database (policy too strict, or a probe pod problem)"; exit 1; }
+        if probe default; then
+          echo "::error::a pod in the default namespace reached the database: the network policy is not enforced"
+          exit 1
+        fi
+        echo "Network policy enforced: web can reach the database, default cannot"
+
+    - name: Diagnostics
+      if: failure()
+      shell: bash
+      run: |
+        echo "--- pods and services ---"; kubectl get pods,svc -A -o wide || true
+        echo "--- database: restarts / last state ---"; kubectl -n db describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
+        echo "--- database logs ---"; kubectl -n db logs -l app.kubernetes.io/name=cockroachdb --tail=100 --all-containers || true
+        echo "--- web: events ---"; kubectl -n web get events --sort-by=.lastTimestamp | tail -n 30 || true
+        echo "--- web logs ---"; kubectl -n web logs -l app=dx-web-server --tail=100 || true

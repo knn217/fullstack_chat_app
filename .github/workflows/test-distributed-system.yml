@@ -11,14 +11,11 @@ jobs:
       - name: Start memory sampler
         run: nohup free -m -s 2 > /tmp/free.log 2>&1 &
 
-      - name: 1. Setup Database
-        uses: ./.github/actions/setup-db
-
-      - name: 2. Build Web Server
+      - name: 1. Build Web Server
         uses: ./.github/actions/build-web
 
-      - name: 3. Setup and Test Web Server
-        uses: ./.github/actions/setup-web
+      - name: 2. Setup Cluster, Deploy and Test
+        uses: ./.github/actions/setup-cluster
 
       - name: Resource summary
         if: always()
