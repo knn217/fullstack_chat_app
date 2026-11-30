@@ -1,5 +1,5 @@
 name: 'Setup Web'
-description: 'Imports the image into the existing cluster, deploys it behind the k3d load balancer, and tests ping'
+description: 'Imports the image into the existing cluster, deploys it with Terraform behind the k3d load balancer, and tests ping'
 runs:
   using: "composite"
   steps:
@@ -7,16 +7,13 @@ runs:
       shell: bash
       run: k3d image import ./dx-web-server.tar --cluster ci
 
-    - name: Deploy and run Dioxus web server
+    - name: Deploy the web server
       shell: bash
+      working-directory: terraform/web
       run: |
-        kubectl apply -f ./dx-web-server.yml
-
-        if ! kubectl rollout status deploy/dx-web-server --timeout=120s; then
-          kubectl get pods -o wide
-          kubectl logs -l app=dx-web-server --tail=100 || true
-          exit 1
-        fi
+        terraform init -input=false -lockfile=readonly
+        terraform plan -input=false -out=tfplan
+        terraform apply -input=false tfplan
 
     - name: Ping web server through the load balancer
       shell: bash
@@ -33,6 +30,12 @@ runs:
           sleep 1
         done
         echo "::error::Failed to get HTTP 200 and 'pong'"
-        kubectl get svc,pods -o wide || true
-        kubectl logs -l app=dx-web-server --tail=50 || true
         exit 1
+
+    - name: Diagnostics
+      if: failure()
+      shell: bash
+      run: |
+        echo "--- services and pods ---"; kubectl get svc,pods -o wide || true
+        echo "--- events ---"; kubectl get events --sort-by=.lastTimestamp | tail -n 30 || true
+        echo "--- web server logs ---"; kubectl logs -l app=dx-web-server --tail=100 || true
