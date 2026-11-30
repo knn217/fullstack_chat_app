@@ -22,7 +22,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
         with:
-          terraform_version: __PIN_ME__
+          terraform_version: "1.14.6"
           terraform_wrapper: false
 
       - name: Format check
