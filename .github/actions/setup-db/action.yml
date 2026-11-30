@@ -1,5 +1,5 @@
 name: 'Setup DB'
-description: 'Installs k3d, starts CockroachDB, port-forwards, and validates'
+description: 'Creates the k3d cluster, deploys CockroachDB with Terraform, migrates, and validates'
 runs:
   using: "composite"
   steps:
@@ -9,10 +9,25 @@ runs:
         K3D_VERSION=v5.9.0
         curl -sSfL "https://raw.githubusercontent.com/k3d-io/k3d/${K3D_VERSION}/install.sh" | TAG="${K3D_VERSION}" bash
 
-    - name: Create k3d cluster and deploy CockroachDB
+    - name: Create k3d cluster
+      shell: bash
+      run: bash scripts/k3d-cluster.sh
+
+    - name: Setup Terraform
+      uses: ./.github/actions/setup-terraform
+
+    - name: Deploy CockroachDB
+      shell: bash
+      working-directory: terraform/workloads
+      run: |
+        terraform init -input=false -lockfile=readonly
+        terraform plan -input=false -out=tfplan
+        terraform apply -input=false tfplan
+
+    - name: Fetch the database connection handle
       shell: bash
       run: |
-        db_env_output=$(bash scripts/k3d-cockroach.sh | grep "DATABASE_URL=" | head -n 1 || true)
+        db_env_output=$(bash scripts/db-connect.sh | grep "DATABASE_URL=" | head -n 1 || true)
         if [ -z "$db_env_output" ]; then
           echo "::error::Failed to find DATABASE_URL in script output."
           exit 1
