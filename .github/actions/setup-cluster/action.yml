@@ -125,18 +125,38 @@ runs:
       shell: bash
       run: |
         host=$(terraform -chdir=terraform/database output -raw db_host)
-        # The probe reuses the web image (already on every node, so nothing is pulled).
-        probe() {
-          kubectl run netpol-probe -n "$1" --rm -i --quiet --restart=Never \
-            --image=dx_web_server_img:latest --image-pull-policy=Never \
-            --command -- timeout 3 bash -c "</dev/tcp/$host/26257"
+        # Both probes run the web image (already on every node, nothing is pulled).
+        reach() {  # $1 = namespace, $2 = pod
+          kubectl -n "$1" exec "$2" -- timeout 3 bash -c "</dev/tcp/$host/26257"
         }
-        probe web || { echo "::error::control failed: the web namespace cannot reach the database (policy too strict, or a probe pod problem)"; exit 1; }
-        if probe default; then
+
+        # Control: the running web server pod must reach the database. A freshly created pod
+        # can be refused for a few seconds until the policy engine knows its IP, hence retries.
+        ok=false
+        for _ in 1 2 3 4 5; do
+          if reach web deploy/dx-web-server; then ok=true; break; fi
+          sleep 3
+        done
+        if [ "$ok" != true ]; then
+          echo "::error::control failed: the web server pod cannot reach the database"
+          kubectl get ns web --show-labels || true
+          kubectl -n db describe networkpolicy db-ingress || true
+          kubectl -n web logs deploy/dx-web-server --tail=50 || true
+          exit 1
+        fi
+
+        # Negative: a pod in another namespace must not.
+        kubectl -n default run netpol-probe --restart=Never \
+          --image=dx_web_server_img:latest --image-pull-policy=Never \
+          --command -- sleep 120
+        trap 'kubectl -n default delete pod netpol-probe --wait=false >/dev/null 2>&1 || true' EXIT
+        kubectl -n default wait --for=condition=Ready pod/netpol-probe --timeout=60s
+        kubectl -n default exec netpol-probe -- true   # the probe itself must work
+        if reach default netpol-probe; then
           echo "::error::a pod in the default namespace reached the database: the network policy is not enforced"
           exit 1
         fi
-        echo "Network policy enforced: web can reach the database, default cannot"
+        echo "Network policy enforced: the web server reaches the database, a pod in default cannot"
 
     - name: Diagnostics
       if: failure()
