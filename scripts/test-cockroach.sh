@@ -2,11 +2,11 @@
 # Validate the DB from OUTSIDE the cluster, using DATABASE_URL (certs are read from the host paths in the URL).
 # Prerequisites (not handled here):
 #   - the k3d load balancer publishing 26257 on localhost (created by scripts/k3d-cluster.sh)
-#   - DATABASE_URL exported (printed by scripts/db-connect.sh)
+#   - DATABASE_URL exported (terraform -chdir=terraform/workloads output -raw database_url)
 #   - psql installed (preinstalled on GitHub's ubuntu runners)
 set -euo pipefail
 
-: "${DATABASE_URL:?DATABASE_URL is not set, see the output of scripts/db-connect.sh}"
+: "${DATABASE_URL:?DATABASE_URL is not set, run: terraform -chdir=terraform/workloads output -raw database_url}"
 
 command -v psql >/dev/null \
   || { echo "psql not found (apt install postgresql-client / brew install libpq)" >&2; exit 1; }

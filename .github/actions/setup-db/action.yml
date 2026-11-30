@@ -24,16 +24,10 @@ runs:
         terraform plan -input=false -out=tfplan
         terraform apply -input=false tfplan
 
-    - name: Fetch the database connection handle
+    - name: Export the database connection string
       shell: bash
-      run: |
-        db_env_output=$(bash scripts/db-connect.sh | grep "DATABASE_URL=" | head -n 1 || true)
-        if [ -z "$db_env_output" ]; then
-          echo "::error::Failed to find DATABASE_URL in script output."
-          exit 1
-        fi
-        cleaned_url=$(printf '%s\n' "$db_env_output" | sed -E 's/^.*DATABASE_URL=//; s/[[:space:]]+$//' | tr -d "\"'")
-        echo "DATABASE_URL=$cleaned_url" >> $GITHUB_ENV
+      working-directory: terraform/workloads
+      run: echo "DATABASE_URL=$(terraform output -raw database_url)" >> "$GITHUB_ENV"
 
     - name: Wait for the database load balancer
       shell: bash

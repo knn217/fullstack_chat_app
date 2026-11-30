@@ -6,7 +6,7 @@ resource "helm_release" "cockroachdb" {
 
   # Do not wait for ready pods: the chart's init job is a post-install hook and the pods
   # only become ready after it ran, so waiting here would deadlock. Readiness is checked
-  # afterwards (kubectl rollout status in scripts/db-connect.sh and the setup-db action).
+  # afterwards (kubectl rollout status in the setup-db action).
   wait    = false
   timeout = 300
 
