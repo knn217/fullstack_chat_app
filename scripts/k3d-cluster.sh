@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the local k3d cluster used by CI and local development. Needs: docker, k3d.
-# What runs inside it is deployed by Terraform (terraform/workloads).
+# What runs inside it is deployed by Terraform (terraform/database).
 set -euo pipefail
 
 SCRIPTDIR=$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )

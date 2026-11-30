@@ -18,7 +18,7 @@ runs:
 
     - name: Deploy CockroachDB
       shell: bash
-      working-directory: terraform/workloads
+      working-directory: terraform/database
       run: |
         terraform init -input=false -lockfile=readonly
         terraform plan -input=false -out=tfplan
@@ -26,7 +26,7 @@ runs:
 
     - name: Export the database connection string
       shell: bash
-      working-directory: terraform/workloads
+      working-directory: terraform/database
       run: echo "DATABASE_URL=$(terraform output -raw database_url)" >> "$GITHUB_ENV"
 
     - name: Wait for the database load balancer

@@ -4,6 +4,7 @@ on:
     paths:
       - "terraform/**"
       - ".github/workflows/terraform-lint.yml"
+      - ".github/actions/setup-terraform/**"
   workflow_dispatch:
 
 permissions:
@@ -12,9 +13,6 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: terraform/workloads
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,10 +21,13 @@ jobs:
         uses: ./.github/actions/setup-terraform
 
       - name: Format check
-        run: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive terraform
 
-      - name: Init (no backend, providers only)
-        run: terraform init -backend=false -input=false
-
-      - name: Validate
-        run: terraform validate
+      - name: Init and validate every stage
+        run: |
+          for dir in terraform/*/; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
