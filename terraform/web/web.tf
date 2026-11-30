@@ -141,12 +141,9 @@ resource "kubernetes_service_v1" "web" {
     type     = "LoadBalancer"
     selector = local.labels
 
-    # k3s servicelb binds every LoadBalancer port as a hostPort on each node. The
-    # CockroachDB public service already holds 8080 (its HTTP port), so this one uses
-    # 8081; the k3d load balancer maps host 8080 to it (see k3d/ci.yaml).
     port {
       protocol    = "TCP"
-      port        = 8081
+      port        = 8080
       target_port = 8080
     }
   }

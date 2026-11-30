@@ -4,15 +4,11 @@ metadata:
   name: ci
 servers: 1
 agents: 3
-# Publish the DB (26257) and the web server (host 8080 -> service port 8081, because
-# the CockroachDB service already holds hostPort 8080 on every node) on the host
-# through k3d's load balancer. Port mappings are fixed at cluster creation: an
+# Publish the web server (host 8080) through k3d's load balancer. The database is not
+# published (see the port-forward step). Port mappings are fixed at cluster creation: an
 # existing cluster created without them must be deleted.
 ports:
-  - port: 26257:26257
-    nodeFilters:
-      - loadbalancer
-  - port: 8080:8081
+  - port: 8080:8080
     nodeFilters:
       - loadbalancer
 options:

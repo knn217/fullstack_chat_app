@@ -1,5 +1,6 @@
 # Ingress to the database namespace is denied unless one of the rules below allows it.
-# Egress is not restricted.
+# Egress is not restricted. Tools on the host use kubectl port-forward, which enters the
+# pod's own network namespace and is not subject to this policy.
 resource "kubernetes_network_policy_v1" "db_ingress" {
   metadata {
     name      = "db-ingress"
@@ -23,21 +24,6 @@ resource "kubernetes_network_policy_v1" "db_ingress" {
       from {
         namespace_selector {
           match_labels = { "kubernetes.io/metadata.name" = "web" }
-        }
-      }
-      ports {
-        port     = "26257"
-        protocol = "TCP"
-      }
-    }
-
-    # Tools on the host (migrations, tests) reach the database through the k3d load
-    # balancer, which k3s forwards with its servicelb pods in kube-system. The control
-    # plane namespace is trusted as a whole.
-    ingress {
-      from {
-        namespace_selector {
-          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
         }
       }
       ports {

@@ -19,11 +19,5 @@ resource "helm_release" "cockroachdb" {
     statefulset = {
       replicas = 3
     }
-    service = {
-      public = {
-        # k3s binds 26257 on the nodes, the k3d load balancer forwards the host port to it
-        type = "LoadBalancer"
-      }
-    }
   })]
 }

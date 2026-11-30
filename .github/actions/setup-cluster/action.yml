@@ -40,32 +40,22 @@ runs:
           exit 1
         fi
 
-    - name: Wait for the database load balancer
+    - name: Open a port-forward to the database
       shell: bash
       run: |
         kubectl -n db rollout status statefulset/crdb-cockroachdb --timeout=300s
-        reachable() {
+        # The database is not published on the host. A port-forward enters the pod's own
+        # network namespace, so the network policy does not apply to it. It stays up in
+        # the background for the next steps (migrate, validate).
+        setsid nohup kubectl -n db port-forward --address 127.0.0.1 svc/crdb-cockroachdb-public 26257:26257 > /tmp/pf-db.log 2>&1 &
+        for _ in $(seq 30); do
           openssl s_client -starttls postgres -connect 127.0.0.1:26257 \
-            -CAfile certs/ca.crt </dev/null >/dev/null 2>&1
-        }
-        for _ in $(seq 60); do
-          reachable && exit 0
+            -CAfile certs/ca.crt </dev/null >/dev/null 2>&1 && exit 0
           sleep 1
         done
-        echo "::error::Database not reachable through the load balancer"
+        echo "::error::Database not reachable through the port-forward"
+        cat /tmp/pf-db.log || true
         kubectl -n db get svc,pods -o wide || true
-        echo "--- load balancer pods (kube-system) ---"
-        kubectl -n kube-system get pods -o wide --show-labels | grep -i svclb || true
-        echo "--- network policy ---"
-        kubectl -n db describe networkpolicy db-ingress || true
-        echo "--- experiment: remove the policy and retry ---"
-        kubectl -n db delete networkpolicy db-ingress || true
-        sleep 5
-        if reachable; then
-          echo "::error::reachable once the policy is removed: the network policy blocks the load balancer path"
-        else
-          echo "still unreachable without the policy: the policy is not the cause"
-        fi
         exit 1
 
     - name: Migrate the database
@@ -133,3 +123,4 @@ runs:
         echo "--- database logs ---"; kubectl -n db logs -l app.kubernetes.io/name=cockroachdb --tail=100 --all-containers || true
         echo "--- web: events ---"; kubectl -n web get events --sort-by=.lastTimestamp | tail -n 30 || true
         echo "--- web logs ---"; kubectl -n web logs -l app=dx-web-server --tail=100 || true
+        echo "--- database port-forward ---"; cat /tmp/pf-db.log || true

@@ -43,6 +43,6 @@ resource "local_sensitive_file" "client_root_key" {
 }
 
 output "database_url" {
-  description = "Connection string for tools on this machine; the client certs are written to ./certs."
+  description = "Connection string for tools on this machine (client certs are written to ./certs). The database is not published on the host: run kubectl -n db port-forward svc/crdb-cockroachdb-public 26257:26257 first."
   value       = local.database_url
 }
