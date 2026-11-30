@@ -31,3 +31,16 @@ jobs:
             terraform -chdir="$dir" validate
             echo "::endgroup::"
           done
+
+      - name: Read the pinned TFLint version
+        id: tflint
+        run: echo "version=$(tr -d '[:space:]' < terraform/.tflint-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: ${{ steps.tflint.outputs.version }}
+
+      - name: TFLint
+        working-directory: terraform
+        run: tflint --recursive --format compact
