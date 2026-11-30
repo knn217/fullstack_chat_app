@@ -36,6 +36,6 @@ runs:
       if: failure()
       shell: bash
       run: |
-        echo "--- services and pods ---"; kubectl get svc,pods -o wide || true
-        echo "--- events ---"; kubectl get events --sort-by=.lastTimestamp | tail -n 30 || true
-        echo "--- web server logs ---"; kubectl logs -l app=dx-web-server --tail=100 || true
+        echo "--- services and pods ---"; kubectl -n web get svc,pods -o wide || true
+        echo "--- events ---"; kubectl -n web get events --sort-by=.lastTimestamp | tail -n 30 || true
+        echo "--- web server logs ---"; kubectl -n web logs -l app=dx-web-server --tail=100 || true

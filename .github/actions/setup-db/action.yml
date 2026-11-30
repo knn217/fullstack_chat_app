@@ -29,17 +29,28 @@ runs:
       working-directory: terraform/database
       run: echo "DATABASE_URL=$(terraform output -raw database_url)" >> "$GITHUB_ENV"
 
+    - name: Check the node certificate covers the in-cluster DB name
+      shell: bash
+      run: |
+        host=$(terraform -chdir=terraform/database output -raw db_host)
+        sans=$(kubectl -n db get secret crdb-cockroachdb-node-secret -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -ext subjectAltName)
+        echo "$sans"
+        if ! grep -qF "DNS:$host" <<<"$sans"; then
+          echo "::error::the node certificate does not list $host, so sslmode=verify-full from the web pod would fail"
+          exit 1
+        fi
+
     - name: Wait for the database load balancer
       shell: bash
       run: |
-        kubectl rollout status statefulset/crdb-cockroachdb --timeout=300s
+        kubectl -n db rollout status statefulset/crdb-cockroachdb --timeout=300s
         for _ in $(seq 60); do
           openssl s_client -starttls postgres -connect 127.0.0.1:26257 \
             -CAfile certs/ca.crt </dev/null >/dev/null 2>&1 && exit 0
           sleep 1
         done
         echo "::error::Database not reachable through the load balancer"
-        kubectl get svc,pods -o wide || true
+        kubectl -n db get svc,pods -o wide || true
         exit 1
 
     - name: Migrate the database
@@ -56,6 +67,6 @@ runs:
       if: failure()
       shell: bash
       run: |
-        echo "--- pods ---"; kubectl get pods -o wide || true
-        echo "--- restarts / last state ---"; kubectl describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
-        echo "--- cockroach logs ---"; kubectl logs -l app.kubernetes.io/name=cockroachdb --tail=100 --all-containers || true
+        echo "--- pods ---"; kubectl -n db get pods -o wide || true
+        echo "--- restarts / last state ---"; kubectl -n db describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
+        echo "--- cockroach logs ---"; kubectl -n db logs -l app.kubernetes.io/name=cockroachdb --tail=100 --all-containers || true

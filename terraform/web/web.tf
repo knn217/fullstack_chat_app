@@ -1,5 +1,5 @@
-# Everything the database stage exports (host name, client secret name) comes from its
-# local state; apply that stage first.
+# Everything the database stage exports (host name, namespace, client secret name) comes
+# from its local state; apply that stage first.
 data "terraform_remote_state" "database" {
   backend = "local"
 
@@ -14,10 +14,39 @@ locals {
   database_url = "postgresql://root@${local.db_host}:26257/defaultdb?sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/client.root.crt&sslkey=/certs/client.root.key"
 }
 
+resource "kubernetes_namespace_v1" "web" {
+  metadata {
+    name = "web"
+  }
+}
+
+data "kubernetes_secret_v1" "db_client" {
+  metadata {
+    name      = data.terraform_remote_state.database.outputs.client_secret_name
+    namespace = data.terraform_remote_state.database.outputs.db_namespace
+  }
+}
+
+# A pod can only mount secrets of its own namespace, so the client certificates are copied
+# here, under the file names the app expects.
+resource "kubernetes_secret_v1" "db_client" {
+  metadata {
+    name      = "crdb-client"
+    namespace = kubernetes_namespace_v1.web.metadata[0].name
+  }
+
+  data = {
+    "ca.crt"          = data.kubernetes_secret_v1.db_client.data["ca.crt"]
+    "client.root.crt" = data.kubernetes_secret_v1.db_client.data["tls.crt"]
+    "client.root.key" = data.kubernetes_secret_v1.db_client.data["tls.key"]
+  }
+}
+
 resource "kubernetes_deployment_v1" "web" {
   metadata {
-    name   = "dx-web-server"
-    labels = local.labels
+    name      = "dx-web-server"
+    namespace = kubernetes_namespace_v1.web.metadata[0].name
+    labels    = local.labels
   }
 
   spec {
@@ -83,26 +112,12 @@ resource "kubernetes_deployment_v1" "web" {
           }
         }
 
-        # The chart's own client secret, presented under the file names the app expects.
         volume {
           name = "db-certs"
 
           secret {
-            secret_name  = data.terraform_remote_state.database.outputs.client_secret_name
+            secret_name  = kubernetes_secret_v1.db_client.metadata[0].name
             default_mode = "0444"
-
-            items {
-              key  = "ca.crt"
-              path = "ca.crt"
-            }
-            items {
-              key  = "tls.crt"
-              path = "client.root.crt"
-            }
-            items {
-              key  = "tls.key"
-              path = "client.root.key"
-            }
           }
         }
       }
@@ -118,7 +133,8 @@ resource "kubernetes_deployment_v1" "web" {
 
 resource "kubernetes_service_v1" "web" {
   metadata {
-    name = "dx-web-server"
+    name      = "dx-web-server"
+    namespace = kubernetes_namespace_v1.web.metadata[0].name
   }
 
   spec {

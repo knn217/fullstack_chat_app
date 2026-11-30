@@ -3,6 +3,7 @@ resource "helm_release" "cockroachdb" {
   repository = "https://charts.cockroachdb.com/"
   chart      = "cockroachdb"
   version    = var.crdb_chart_version
+  namespace  = kubernetes_namespace_v1.db.metadata[0].name
 
   # Do not wait for ready pods: the chart's init job is a post-install hook and the pods
   # only become ready after it ran, so waiting here would deadlock. Readiness is checked

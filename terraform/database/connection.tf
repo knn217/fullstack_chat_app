@@ -2,7 +2,8 @@
 # data source is read after the release (depends_on), so the secret exists by then.
 data "kubernetes_secret_v1" "client" {
   metadata {
-    name = "crdb-cockroachdb-client-secret"
+    name      = "crdb-cockroachdb-client-secret"
+    namespace = kubernetes_namespace_v1.db.metadata[0].name
   }
 
   depends_on = [helm_release.cockroachdb]
