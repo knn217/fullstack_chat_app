@@ -32,6 +32,23 @@ runs:
         echo "::error::Failed to get HTTP 200 and 'pong'"
         exit 1
 
+    - name: Check that only the web namespace can reach the database
+      shell: bash
+      run: |
+        host=$(terraform -chdir=terraform/database output -raw db_host)
+        # The probe reuses the web image (already on every node, so nothing is pulled).
+        probe() {
+          kubectl run netpol-probe -n "$1" --rm -i --quiet --restart=Never \
+            --image=dx_web_server_img:latest --image-pull-policy=Never \
+            --command -- timeout 3 bash -c "</dev/tcp/$host/26257"
+        }
+        probe web || { echo "::error::control failed: the web namespace cannot reach the database (policy too strict, or a probe pod problem)"; exit 1; }
+        if probe default; then
+          echo "::error::a pod in the default namespace reached the database: the network policy is not enforced"
+          exit 1
+        fi
+        echo "Network policy enforced: web can reach the database, default cannot"
+
     - name: Diagnostics
       if: failure()
       shell: bash
