@@ -62,7 +62,36 @@ runs:
       shell: bash
       run: |
         bash scripts/install-flyway.sh
-        bash scripts/migrate-cockroach.sh
+        if bash scripts/migrate-cockroach.sh; then
+          exit 0
+        fi
+
+        echo "::warning::migration failed, collecting evidence"
+        echo "--- is the port-forward process still alive? ---"
+        pgrep -af "kubectl.*port-forward" || echo "the port-forward process is gone"
+        echo "--- port-forward log ---"; cat /tmp/pf-db.log || true
+        echo "--- database pods: restarts / last state ---"
+        kubectl -n db get pods -o wide || true
+        kubectl -n db describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
+        echo "--- memory ---"
+        free -m || true
+        docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}" || true
+
+        echo "--- experiment 1: retry with the network policy in place ---"
+        if bash scripts/migrate-cockroach.sh; then
+          echo "::warning::the retry passed, so the first failure was transient (tunnel or resources); continuing"
+          exit 0
+        fi
+
+        echo "--- experiment 2: retry without the network policy ---"
+        kubectl -n db delete networkpolicy db-ingress || true
+        sleep 5
+        if bash scripts/migrate-cockroach.sh; then
+          echo "::error::migration passes without the network policy: the policy interferes with the database"
+        else
+          echo "::error::migration fails without the policy too: not the policy (tunnel or database resources)"
+        fi
+        exit 1
 
     - name: Validate the database
       shell: bash
