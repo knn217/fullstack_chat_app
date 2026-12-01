@@ -166,6 +166,21 @@ runs:
         fi
         echo "Network policy enforced: the web server reaches the database, a pod in default cannot"
 
+    - name: Check that the web namespace refuses privileged pods
+      shell: bash
+      run: |
+        # server-side dry run: the admission controller decides, nothing is created
+        if kubectl -n web run psa-probe --image=dx_web_server_img:latest --image-pull-policy=Never \
+             --privileged --dry-run=server -o name > /dev/null 2> /tmp/psa.err; then
+          echo "::error::a privileged pod was accepted in the web namespace"
+          exit 1
+        fi
+        if ! grep -q "violates PodSecurity" /tmp/psa.err; then
+          echo "::error::the pod was refused, but not by Pod Security: $(cat /tmp/psa.err)"
+          exit 1
+        fi
+        echo "Pod Security enforced: a privileged pod is refused in the web namespace"
+
     - name: Diagnostics
       if: failure()
       shell: bash

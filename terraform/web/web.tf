@@ -17,6 +17,10 @@ locals {
 resource "kubernetes_namespace_v1" "web" {
   metadata {
     name = "web"
+
+    labels = {
+      "pod-security.kubernetes.io/enforce" = "restricted"
+    }
   }
 }
 
@@ -71,10 +75,29 @@ resource "kubernetes_deployment_v1" "web" {
       }
 
       spec {
+        automount_service_account_token = false
+
+        security_context {
+          run_as_non_root = true
+
+          seccomp_profile {
+            type = "RuntimeDefault"
+          }
+        }
+
         container {
           name              = "dx-web-server"
           image             = var.web_image
           image_pull_policy = "Never"
+
+          security_context {
+            allow_privilege_escalation = false
+            run_as_non_root            = true
+
+            capabilities {
+              drop = ["ALL"]
+            }
+          }
 
           port {
             container_port = 8080
