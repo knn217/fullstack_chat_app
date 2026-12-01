@@ -21,6 +21,8 @@ locals {
     "beforeMigrate__roles.sql" = <<-SQL
       CREATE USER IF NOT EXISTS app WITH PASSWORD '$${app_password}';
       ALTER USER app WITH PASSWORD '$${app_password}';
+      -- CockroachDB (like PostgreSQL < 15) lets every user create tables in the public schema
+      REVOKE CREATE ON SCHEMA public FROM public;
     SQL
 
     "afterMigrate__grants.sql" = <<-SQL
