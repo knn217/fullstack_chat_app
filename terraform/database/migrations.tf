@@ -1,10 +1,14 @@
 locals {
   db_host = "${helm_release.cockroachdb.name}-cockroachdb-public.${kubernetes_namespace_v1.db.metadata[0].name}.svc.cluster.local"
 
-  migrations_dir  = abspath("${path.root}/../../migrations")
-  migration_files = sort(fileset(local.migrations_dir, "*.sql"))
+  migrations_dir = abspath("${path.root}/../../migrations")
+  # the repo's migrations plus the platform SQL (roles and grants, see app_role.tf)
+  migration_data = merge(
+    { for f in sort(fileset(local.migrations_dir, "*.sql")) : f => file("${local.migrations_dir}/${f}") },
+    local.platform_sql,
+  )
   # a new set of migrations gives new object names, so the (immutable) Job is replaced
-  migrations_hash = substr(sha256(join("", [for f in local.migration_files : filesha256("${local.migrations_dir}/${f}")])), 0, 8)
+  migrations_hash = substr(sha256(jsonencode(local.migration_data)), 0, 8)
 
   jdbc_url = "jdbc:postgresql://${local.db_host}:26257/defaultdb?sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/client.root.crt&sslkey=/pk8/client.key.pk8&tcpKeepAlive=true&socketTimeout=0&connectTimeout=30"
 }
@@ -15,11 +19,13 @@ resource "kubernetes_config_map_v1" "migrations" {
     namespace = kubernetes_namespace_v1.db.metadata[0].name
   }
 
-  data = { for f in local.migration_files : f => file("${local.migrations_dir}/${f}") }
+  data = local.migration_data
 }
 
 # Runs in the database namespace, which the network policy allows, straight against the
 # service: no tunnel. Kubernetes retries the pod (backoff_limit) if the connection is cut.
+# Flyway connects as root (client certificate); the application role is created by the
+# platform callbacks and uses a password.
 resource "kubernetes_job_v1" "flyway" {
   metadata {
     name      = "flyway-${local.migrations_hash}"
@@ -55,16 +61,20 @@ resource "kubernetes_job_v1" "flyway" {
         }
 
         container {
-          name  = "flyway"
-          image = "redgate/flyway:13.6.0"
-          args = [
-            "-url=${local.jdbc_url}",
-            "-user=root",
-            "-locations=filesystem:/flyway/sql",
-            "-executeInTransaction=false",
-            "-connectRetries=30",
-            "migrate",
-          ]
+          name    = "flyway"
+          image   = "redgate/flyway:13.6.0"
+          command = ["sh", "-c", "exec flyway '-url=${local.jdbc_url}' -user=root -locations=filesystem:/flyway/sql -executeInTransaction=false -connectRetries=30 -placeholders.app_password=\"$APP_PASSWORD\" migrate"]
+
+          env {
+            name = "APP_PASSWORD"
+
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.app_password.metadata[0].name
+                key  = "password"
+              }
+            }
+          }
 
           volume_mount {
             name       = "certs"

@@ -12,3 +12,9 @@ output "client_secret_name" {
   description = "Secret holding the root client certificates (ca.crt, tls.crt, tls.key)."
   value       = data.kubernetes_secret_v1.client.metadata[0].name
 }
+
+output "app_password" {
+  description = "Password of the least-privilege application role (user: app)."
+  value       = random_password.app.result
+  sensitive   = true
+}

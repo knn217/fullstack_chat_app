@@ -79,6 +79,27 @@ runs:
         done
         exit 1
 
+    - name: Check that the application role is least-privileged
+      shell: bash
+      run: |
+        pw=$(terraform -chdir=terraform/database output -raw app_password)
+        echo "::add-mask::$pw"
+        url="postgresql://app:${pw}@localhost:26257/defaultdb?sslmode=verify-full&sslrootcert=$PWD/certs/ca.crt"
+        ok=false
+        for _ in 1 2 3; do
+          if psql "$url" -X -v ON_ERROR_STOP=1 -c "SELECT 1" > /dev/null; then ok=true; break; fi
+          sleep 3
+        done
+        if [ "$ok" != true ]; then
+          echo "::error::the app role cannot log in"
+          exit 1
+        fi
+        if psql "$url" -X -c "CREATE TABLE app_must_not_create (i INT)" > /dev/null 2>&1; then
+          echo "::error::the app role can create tables"
+          exit 1
+        fi
+        echo "app role: can log in, cannot change the schema"
+
     - name: Import web server image into the cluster
       shell: bash
       run: k3d image import ./dx-web-server.tar --cluster ci

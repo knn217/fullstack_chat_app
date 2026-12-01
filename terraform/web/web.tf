@@ -1,5 +1,5 @@
-# Everything the database stage exports (host name, namespace, client secret name) comes
-# from its local state; apply that stage first.
+# Everything the database stage exports (host name, namespace, client secret name, the
+# application role's password) comes from its local state; apply that stage first.
 data "terraform_remote_state" "database" {
   backend = "local"
 
@@ -11,7 +11,7 @@ data "terraform_remote_state" "database" {
 locals {
   labels       = { app = "dx-web-server" }
   db_host      = data.terraform_remote_state.database.outputs.db_host
-  database_url = "postgresql://root@${local.db_host}:26257/defaultdb?sslmode=verify-full&sslrootcert=/certs/ca.crt&sslcert=/certs/client.root.crt&sslkey=/certs/client.root.key"
+  database_url = "postgresql://app:${data.terraform_remote_state.database.outputs.app_password}@${local.db_host}:26257/defaultdb?sslmode=verify-full&sslrootcert=/certs/ca.crt"
 }
 
 resource "kubernetes_namespace_v1" "web" {
@@ -20,6 +20,8 @@ resource "kubernetes_namespace_v1" "web" {
   }
 }
 
+# Only the public CA certificate is copied (a pod can only mount secrets of its own
+# namespace); the root key never leaves the database namespace.
 data "kubernetes_secret_v1" "db_client" {
   metadata {
     name      = data.terraform_remote_state.database.outputs.client_secret_name
@@ -27,18 +29,25 @@ data "kubernetes_secret_v1" "db_client" {
   }
 }
 
-# A pod can only mount secrets of its own namespace, so the client certificates are copied
-# here, under the file names the app expects.
-resource "kubernetes_secret_v1" "db_client" {
+resource "kubernetes_secret_v1" "db_ca" {
   metadata {
-    name      = "crdb-client"
+    name      = "crdb-ca"
     namespace = kubernetes_namespace_v1.web.metadata[0].name
   }
 
   data = {
-    "ca.crt"          = data.kubernetes_secret_v1.db_client.data["ca.crt"]
-    "client.root.crt" = data.kubernetes_secret_v1.db_client.data["tls.crt"]
-    "client.root.key" = data.kubernetes_secret_v1.db_client.data["tls.key"]
+    "ca.crt" = data.kubernetes_secret_v1.db_client.data["ca.crt"]
+  }
+}
+
+resource "kubernetes_secret_v1" "db_credentials" {
+  metadata {
+    name      = "crdb-app"
+    namespace = kubernetes_namespace_v1.web.metadata[0].name
+  }
+
+  data = {
+    url = local.database_url
   }
 }
 
@@ -80,8 +89,14 @@ resource "kubernetes_deployment_v1" "web" {
             value = "8080"
           }
           env {
-            name  = "DATABASE_URL"
-            value = local.database_url
+            name = "DATABASE_URL"
+
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret_v1.db_credentials.metadata[0].name
+                key  = "url"
+              }
+            }
           }
 
           readiness_probe {
@@ -95,7 +110,7 @@ resource "kubernetes_deployment_v1" "web" {
           }
 
           volume_mount {
-            name       = "db-certs"
+            name       = "db-ca"
             mount_path = "/certs"
             read_only  = true
           }
@@ -113,10 +128,10 @@ resource "kubernetes_deployment_v1" "web" {
         }
 
         volume {
-          name = "db-certs"
+          name = "db-ca"
 
           secret {
-            secret_name  = kubernetes_secret_v1.db_client.metadata[0].name
+            secret_name  = kubernetes_secret_v1.db_ca.metadata[0].name
             default_mode = "0444"
           }
         }
