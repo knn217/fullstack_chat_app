@@ -1,15 +1,10 @@
 name: 'Setup Terraform'
-description: 'Installs the Terraform version pinned in terraform/.terraform-version'
+description: 'Installs Terraform version 1.14.6'
 runs:
   using: "composite"
   steps:
-    - name: Read the pinned version
-      id: pin
-      shell: bash
-      run: echo "version=$(tr -d '[:space:]' < "${{ github.workspace }}/terraform/.terraform-version")" >> "$GITHUB_OUTPUT"
-
     - name: Install Terraform
       uses: hashicorp/setup-terraform@v4
       with:
-        terraform_version: ${{ steps.pin.outputs.version }}
+        terraform_version: 1.14.6
         terraform_wrapper: false
