@@ -18,6 +18,18 @@ resource "helm_release" "cockroachdb" {
     }
     statefulset = {
       replicas = 3
+
+      # Without a memory limit CockroachDB sizes its caches (25% each) from the whole host's
+      # memory; with one it sizes them from the limit and cannot starve its neighbours.
+      resources = {
+        requests = {
+          cpu    = "250m"
+          memory = "1Gi"
+        }
+        limits = {
+          memory = "2Gi"
+        }
+      }
     }
   })]
 }

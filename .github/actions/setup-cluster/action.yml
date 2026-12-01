@@ -16,13 +16,15 @@ runs:
     - name: Setup Terraform
       uses: ./.github/actions/setup-terraform
 
-    - name: Deploy CockroachDB
+    - name: Deploy CockroachDB and run the migrations
       shell: bash
       working-directory: terraform/database
       run: |
         terraform init -input=false -lockfile=readonly
         terraform plan -input=false -out=tfplan
         terraform apply -input=false tfplan
+        echo "--- migration log ---"
+        kubectl -n db logs -l app.kubernetes.io/component=migrate --all-containers --tail=-1 || true
 
     - name: Export the database connection string
       shell: bash
@@ -64,33 +66,18 @@ runs:
         kubectl -n db get svc,pods -o wide || true
         exit 1
 
-    - name: Migrate the database
-      shell: bash
-      run: |
-        bash scripts/install-flyway.sh
-        # The connection can be cut while the port-forward restarts; a retry reconnects.
-        # (If a migration was cut half way, Flyway reports a failed migration: that is loud.)
-        for attempt in 1 2 3; do
-          if bash scripts/migrate-cockroach.sh; then
-            exit 0
-          fi
-          echo "::warning::migration attempt $attempt failed"
-          sleep 5
-        done
-
-        echo "::error::migration failed 3 times, collecting evidence"
-        echo "--- port-forward log (restarts show when the tunnel broke) ---"; cat /tmp/pf-db.log || true
-        echo "--- database pods: restarts / last state ---"
-        kubectl -n db get pods -o wide || true
-        kubectl -n db describe pods -l app.kubernetes.io/name=cockroachdb | grep -E "Restart Count|Last State|Reason|OOM" || true
-        echo "--- memory ---"
-        free -m || true
-        docker stats --no-stream --format "table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}" || true
-        exit 1
-
     - name: Validate the database
       shell: bash
-      run: bash scripts/test-cockroach.sh
+      run: |
+        # psql goes through the port-forward; a short retry covers a forward that is restarting
+        for attempt in 1 2 3; do
+          if bash scripts/test-cockroach.sh; then
+            exit 0
+          fi
+          echo "::warning::validation attempt $attempt failed"
+          sleep 5
+        done
+        exit 1
 
     - name: Import web server image into the cluster
       shell: bash
@@ -168,3 +155,4 @@ runs:
         echo "--- web: events ---"; kubectl -n web get events --sort-by=.lastTimestamp | tail -n 30 || true
         echo "--- web logs ---"; kubectl -n web logs -l app=dx-web-server --tail=100 || true
         echo "--- database port-forward ---"; cat /tmp/pf-db.log || true
+        echo "--- database migration job ---"; kubectl -n db logs -l app.kubernetes.io/component=migrate --all-containers --tail=100 || true

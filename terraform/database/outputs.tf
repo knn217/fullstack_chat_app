@@ -1,6 +1,6 @@
 output "db_host" {
   description = "Full in-cluster DNS name of the CockroachDB public service."
-  value       = "${helm_release.cockroachdb.name}-cockroachdb-public.${kubernetes_namespace_v1.db.metadata[0].name}.svc.cluster.local"
+  value       = local.db_host
 }
 
 output "db_namespace" {
