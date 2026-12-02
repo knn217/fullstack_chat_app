@@ -1,3 +1,24 @@
+# Build and run
+Run the following command for the package you want to build and run:
+```bash
+dx serve --package=web
+dx serve --package=desktop
+# The mobile packages need some extra setup, check: https://dioxuslabs.com/learn/0.7/guides/platforms/mobile#getting-set-up
+dx serve --package=mobile --ios
+dx serve --package=mobile --android
+```
+
+Alternatively, you can also run dx after navigating into the platform crate of your choice:
+```bash
+cd packages/web
+```
+
+and serve:
+
+```bash
+dx serve
+```
+
 # Development
 
 Your new workspace contains a member crate for each of the web, desktop and mobile platforms, a `ui` crate for shared components and a `api` crate for shared backend logic:
@@ -54,17 +75,3 @@ api/
 ├─ src/
 │  ├─ lib.rs # Exports a server function that echos the input string
 ```
-
-### Serving Your App
-
-Navigate to the platform crate of your choice:
-```bash
-cd web
-```
-
-and serve:
-
-```bash
-dx serve
-```
-
